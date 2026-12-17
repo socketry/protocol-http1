@@ -149,16 +149,11 @@ module Protocol
 				
 				# Read the trailer from the connection, and add any headers to the trailer.
 				def read_trailer
-					while line = @connection.read_line
-						# Empty line indicates end of trailer:
-						break if line.empty?
+					while field = @connection.read_field
+						name, value = field
 						
-						if match = line.match(HEADER)
-							# SECURITY: Trailers join the headers unmarked. This is not a smuggling vector: `trailer: true` admits only fields whose policy permits trailers, and position does not change what those fields mean.
-							@headers.add(match[1], match[2], trailer: true)
-						else
-							raise BadHeader, "Could not parse header: #{line.inspect}"
-						end
+						# SECURITY: Trailers join the headers unmarked. This is not a smuggling vector: `trailer: true` admits only fields whose policy permits trailers, and position does not change what those fields mean.
+						@headers.add(name, value, trailer: true)
 					end
 				end
 			end

@@ -128,6 +128,30 @@ describe Protocol::HTTP1::Body::Chunked do
 			end
 		end
 		
+		with "trailer with trailing whitespace" do
+			let(:postfix) {"ETag: abcd \t\r\n"}
+			
+			it "strips the trailing whitespace" do
+				headers.add("trailer", "etag")
+				
+				expect(body.read).to be == "Hello World"
+				expect(body.read).to be == nil
+				expect(headers["etag"]).to be == "abcd"
+			end
+		end
+		
+		with "trailer with a trailing form feed" do
+			let(:postfix) {"ETag: abcd\f\r\n"}
+			
+			it "preserves it, since it is not optional whitespace" do
+				headers.add("trailer", "etag")
+				
+				expect(body.read).to be == "Hello World"
+				expect(body.read).to be == nil
+				expect(headers["etag"]).to be == "abcd\f"
+			end
+		end
+		
 		with "incomplete trailer" do
 			let(:buffer) {StringIO.new("0\r\n")}
 			

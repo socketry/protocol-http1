@@ -9,6 +9,7 @@
   - Ignore the `upgrade` header in HTTP/1.0 requests, as required by RFC 9110 Section 7.8, so the request body is framed by the remaining headers rather than being read until the connection is closed.
   - `Protocol::HTTP1::Connection#read_body` takes `request` instead of `remainder` as its second argument, matching `write_body`. It defaults to `true`, so `read_body(headers)` keeps request framing and never reads until the connection is closed. Callers passing `true` to read a response body should now pass `false`.
   - `Protocol::HTTP1::Connection#read_request_body` and `#read_response_body` take the message `version` as an additional argument. Subclasses overriding them must accept it.
+  - Strip trailing optional whitespace (space and horizontal tab) from received header and chunked trailer field values, so that values such as `transfer-encoding: chunked ` and `connection: close ` are interpreted correctly. Other characters, such as vertical tab and form feed, are preserved. Header and trailer sections are now parsed by `Protocol::HTTP1::Connection#read_field`.
 
 ## v0.41.0
 
