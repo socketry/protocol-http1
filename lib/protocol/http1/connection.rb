@@ -1030,11 +1030,11 @@ module Protocol
 			# Invalid framing is rejected and marks the connection as non-persistent, since the rest of the stream can no longer be delimited.
 			#
 			# @parameter headers [Hash] the headers of the message.
-			# @parameter request [Boolean] whether the message is a request, which cannot be delimited by closing the connection.
+			# @parameter request [Boolean] whether the message is a request, which cannot be delimited by closing the connection. Defaults to `true`, so a body is never read until the connection is closed unless the caller asks for response framing.
 			# @parameter version [String | Nil] the HTTP version of the message, if known.
 			# @returns [Object] the body.
 			# @raises [BadRequest] if the message framing is invalid.
-			def read_body(headers, request = false, version = nil)
+			def read_body(headers, request = true, version = nil)
 				# 3.  If a Transfer-Encoding header field is present and the chunked
 				# transfer coding (Section 4.1) is the final encoding, the message
 				# body length is determined by reading and decoding the chunked

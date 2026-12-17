@@ -643,6 +643,14 @@ describe Protocol::HTTP1::Connection do
 			expect(server).not.to be(:persistent)
 		end
 		
+		it "uses request framing by default" do
+			expect(server.read_body({})).to be_nil
+			
+			expect do
+				server.read_body({"transfer-encoding" => ["gzip"]})
+			end.to raise_exception(Protocol::HTTP1::BadRequest, message: be =~ /must be chunked/)
+		end
+		
 		it "reads non-chunked response transfer-encoding until closed without a version" do
 			body = client.read_body({"transfer-encoding" => ["gzip"]}, false)
 			
