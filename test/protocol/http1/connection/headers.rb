@@ -305,5 +305,55 @@ describe Protocol::HTTP1::Connection do
 				)
 			end
 		end
+		
+		["\v", "\f"].each do |character|
+			with "a header with a trailing #{character.inspect}", unique: character.inspect do
+				let(:headers) {[
+					"x-test: here it is#{character}"
+				]}
+				
+				it "preserves it, since it is not optional whitespace" do
+					authority, method, target, version, headers, body = server.read_request
+					
+					expect(headers).to have_keys(
+						"x-test" => be == ["here it is#{character}"]
+					)
+				end
+			end
+			
+			with "a transfer-encoding with a trailing #{character.inspect}", unique: "transfer-encoding #{character.inspect}" do
+				let(:headers) {[
+					"transfer-encoding: chunked#{character}"
+				]}
+				
+				it "does not read it as chunked" do
+					expect do
+						server.read_request
+					end.to raise_exception(Protocol::HTTP1::BadRequest)
+				end
+			end
+		end
+	end
+	
+	with "trailing whitespace in framing headers" do
+		it "reads a chunked body and leaves a pipelined request on the connection" do
+			client.stream.write "POST / HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked \t\r\n\r\n5\r\nHello\r\n0\r\n\r\nGET /second HTTP/1.1\r\nHost: localhost\r\n\r\n"
+			client.stream.close
+			
+			authority, method, target, version, headers, body = server.read_request
+			
+			expect(body.join).to be == "Hello"
+			expect(server).to be(:persistent)
+			expect(server.read_line).to be == "GET /second HTTP/1.1"
+		end
+		
+		it "honours connection: close" do
+			client.stream.write "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close \r\n\r\n"
+			client.stream.close
+			
+			server.read_request
+			
+			expect(server.persistent).to be == false
+		end
 	end
 end

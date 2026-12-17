@@ -547,9 +547,9 @@ module Protocol
 					break if line.empty?
 					
 					if match = line.match(HEADER)
-						# The RFCs require stripping of optional whitespace, but only at the end of the field value:
+						# `HEADER` strips leading optional whitespace, but the greedy field value captures trailing optional whitespace. Only space and horizontal tab are optional whitespace (RFC 9110 Section 5.6.3); `rstrip!` would also strip vertical tab and form feed, so that `chunked\f` would be read as `chunked`:
 						if value = match[2]
-							value.rstrip!
+							value.chop! while value.end_with?(" ", "\t")
 						else
 							value = ""
 						end

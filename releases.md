@@ -9,6 +9,7 @@
   - Ignore the `upgrade` header in HTTP/1.0 requests, as required by RFC 9110 Section 7.8, so the request body is framed by the remaining headers rather than being read until the connection is closed.
   - `Protocol::HTTP1::Connection#read_body` takes `request` instead of `remainder` as its second argument, matching `write_body`. It defaults to `true`, so `read_body(headers)` keeps request framing and never reads until the connection is closed. Callers passing `true` to read a response body should now pass `false`.
   - `Protocol::HTTP1::Connection#read_request_body` and `#read_response_body` take the message `version` as an additional argument. Subclasses overriding them must accept it.
+  - Strip trailing optional whitespace (space and horizontal tab) from received header field values, so that values such as `transfer-encoding: chunked ` and `connection: close ` are interpreted correctly. Other characters, such as vertical tab and form feed, are preserved.
 
 ## v0.41.0
 
@@ -37,7 +38,6 @@
 ## v0.37.1
 
   - Defer `body.close` in `write_chunked_body`, `write_fixed_length_body`, and `write_body_and_close` until after the response is fully written and flushed. Previously, `body.each` called `close` in its `ensure` block before the terminal chunk (chunked encoding) or final flush was written, causing `rack.response_finished` callbacks to delay the client-visible response completion.
-  - Strip optional whitespace (OWS) from the end of header field values when parsing headers.
 
 ## v0.37.0
 
