@@ -19,9 +19,6 @@ module Protocol
 		class LineLengthError < Error
 		end
 		
-		class HeaderCountError < Error
-		end
-		
 		# The request was not able to be parsed correctly, or failed some kind of validation.
 		class BadRequest < Error
 			include Protocol::HTTP::BadRequest
@@ -29,6 +26,10 @@ module Protocol
 		
 		# A header name or value was invalid, e.g. contains invalid characters.
 		class BadHeader < BadRequest
+		end
+		
+		# A header or trailer section contained more fields than the connection's header count limit.
+		class HeaderCountError < BadRequest
 		end
 		
 		# Indicates that the request is invalid for some reason, e.g. syntax error, invalid headers, etc.

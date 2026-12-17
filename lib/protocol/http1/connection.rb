@@ -51,6 +51,9 @@ module Protocol
 		
 		DEFAULT_MAXIMUM_LINE_LENGTH = 8192
 		
+		# The default limit on the number of fields in a header or trailer section.
+		DEFAULT_HEADER_COUNT_LIMIT = 1024
+		
 		# Represents a single HTTP/1.x connection, which may be used to send and receive multiple requests and responses.
 		class Connection
 			CRLF = "\r\n"
@@ -66,7 +69,8 @@ module Protocol
 			# @parameter stream [IO] the stream to read and write data from.
 			# @parameter persistent [Boolean] whether the connection is persistent.
 			# @parameter state [Symbol] the initial state of the connection, typically idle.
-			def initialize(stream, persistent: true, state: :idle, maximum_line_length: DEFAULT_MAXIMUM_LINE_LENGTH)
+			# @parameter header_count_limit [Integer | Nil] the maximum number of fields in a header or trailer section, or `nil` for no limit.
+			def initialize(stream, persistent: true, state: :idle, maximum_line_length: DEFAULT_MAXIMUM_LINE_LENGTH, header_count_limit: DEFAULT_HEADER_COUNT_LIMIT)
 				@stream = stream
 				
 				@persistent = persistent
@@ -75,10 +79,14 @@ module Protocol
 				@count = 0
 				
 				@maximum_line_length = maximum_line_length
+				@header_count_limit = header_count_limit
 			end
 			
 			# The underlying IO stream.
 			attr :stream
+			
+			# @attribute [Integer | Nil] the maximum number of fields in a header or trailer section, or `nil` for no limit.
+			attr :header_count_limit
 			
 			# @attribute [Boolean] true if the connection is persistent.
 			#
@@ -564,10 +572,15 @@ module Protocol
 			# @returns [HTTP::Headers] the headers read.
 			# @raises [EOFError] if the connection is closed.
 			# @raises [BadHeader] if a header could not be parsed.
+			# @raises [HeaderCountError] if there are more fields than {header_count_limit}.
 			def read_headers
 				fields = []
 				
 				while field = read_field
+					if @header_count_limit and fields.size >= @header_count_limit
+						raise HeaderCountError, "Too many header fields!"
+					end
+					
 					fields << field
 				end
 				
