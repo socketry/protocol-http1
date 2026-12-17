@@ -534,6 +534,31 @@ module Protocol
 				end
 			end
 			
+			# Read a single field line from a header or trailer section.
+			#
+			# @returns [Tuple(String, String) | Nil] the field name and value, or `nil` at the empty line which ends the section.
+			# @raises [EOFError] if the connection is closed.
+			# @raises [BadHeader] if the field line could not be parsed.
+			def read_field
+				line = read_line
+				
+				# An empty line ends the section:
+				return nil if line.empty?
+				
+				if match = line.match(HEADER)
+					# `HEADER` strips leading optional whitespace, but the greedy field value captures trailing optional whitespace. Only space and horizontal tab are optional whitespace (RFC 9110 Section 5.6.3); `rstrip!` would also strip vertical tab and form feed, so that `chunked\f` would be read as `chunked`:
+					if value = match[2]
+						value.chop! while value.end_with?(" ", "\t")
+					else
+						value = ""
+					end
+					
+					return match[1], value
+				else
+					raise BadHeader, "Could not parse header: #{line.inspect}"
+				end
+			end
+			
 			# Read headers from the connection until an empty line is encountered.
 			#
 			# @returns [HTTP::Headers] the headers read.
@@ -542,22 +567,8 @@ module Protocol
 			def read_headers
 				fields = []
 				
-				while line = read_line
-					# Empty line indicates end of headers:
-					break if line.empty?
-					
-					if match = line.match(HEADER)
-						# `HEADER` strips leading optional whitespace, but the greedy field value captures trailing optional whitespace. Only space and horizontal tab are optional whitespace (RFC 9110 Section 5.6.3); `rstrip!` would also strip vertical tab and form feed, so that `chunked\f` would be read as `chunked`:
-						if value = match[2]
-							value.chop! while value.end_with?(" ", "\t")
-						else
-							value = ""
-						end
-						
-						fields << [match[1], value]
-					else
-						raise BadHeader, "Could not parse header: #{line.inspect}"
-					end
+				while field = read_field
+					fields << field
 				end
 				
 				return HTTP::Headers.new(fields)
