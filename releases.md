@@ -10,7 +10,7 @@
   - `Protocol::HTTP1::Connection#read_body` takes `request` instead of `remainder` as its second argument, matching `write_body`. It defaults to `true`, so `read_body(headers)` keeps request framing and never reads until the connection is closed. Callers passing `true` to read a response body should now pass `false`.
   - `Protocol::HTTP1::Connection#read_request_body` and `#read_response_body` take the message `version` as an additional argument. Subclasses overriding them must accept it.
   - Strip trailing optional whitespace (space and horizontal tab) from received header and chunked trailer field values, so that values such as `transfer-encoding: chunked ` and `connection: close ` are interpreted correctly. Other characters, such as vertical tab and form feed, are preserved. Header and trailer sections are now parsed by `Protocol::HTTP1::Connection#read_field`.
-  - Limit the number of fields in a header or trailer section with the `field_count_limit:` connection option, defaulting to `DEFAULT_FIELD_COUNT_LIMIT` (1024), or `nil` for no limit. Exceeding it raises `Protocol::HTTP1::FieldCountError`, a `BadRequest`. Previously a peer could send an unlimited number of fields.
+  - Limit the number of fields in a header or trailer section with the `field_count_limit:` connection option, defaulting to `DEFAULT_FIELD_COUNT_LIMIT` (1024). It must be a positive integer. Exceeding it raises `Protocol::HTTP1::FieldCountError`, a `BadRequest`. Previously a peer could send an unlimited number of fields.
 
 ## v0.41.0
 

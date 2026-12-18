@@ -153,7 +153,7 @@ module Protocol
 					limit = @connection.field_count_limit
 					
 					while field = @connection.read_field
-						if limit and count >= limit
+						if count >= limit
 							raise FieldCountError, "Too many trailer fields!"
 						end
 						

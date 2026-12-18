@@ -55,12 +55,20 @@ describe Protocol::HTTP1::Connection do
 		end.to raise_exception(Protocol::HTTP1::FieldCountError)
 	end
 	
-	it "can be disabled" do
-		connection = connection_for(request_with(2000), field_count_limit: nil)
+	it "can be raised" do
+		connection = connection_for(request_with(2000), field_count_limit: 2000)
 		
 		authority, method, target, version, headers, body = connection.read_request
 		
 		expect(headers.fields.size).to be == 2000
+	end
+	
+	[nil, 0, -1, 1.5, "10"].each do |value|
+		it "rejects #{value.inspect} as a limit", unique: value.inspect do
+			expect do
+				connection_for("", field_count_limit: value)
+			end.to raise_exception(ArgumentError, message: be =~ /positive integer/)
+		end
 	end
 	
 	with "trailers" do

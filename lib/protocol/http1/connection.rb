@@ -69,7 +69,8 @@ module Protocol
 			# @parameter stream [IO] the stream to read and write data from.
 			# @parameter persistent [Boolean] whether the connection is persistent.
 			# @parameter state [Symbol] the initial state of the connection, typically idle.
-			# @parameter field_count_limit [Integer | Nil] the maximum number of fields in a header or trailer section, or `nil` for no limit.
+			# @parameter field_count_limit [Integer] the maximum number of fields in a header or trailer section.
+			# @raises [ArgumentError] if `field_count_limit` is not a positive integer.
 			def initialize(stream, persistent: true, state: :idle, maximum_line_length: DEFAULT_MAXIMUM_LINE_LENGTH, field_count_limit: DEFAULT_FIELD_COUNT_LIMIT)
 				@stream = stream
 				
@@ -79,13 +80,17 @@ module Protocol
 				@count = 0
 				
 				@maximum_line_length = maximum_line_length
+				unless field_count_limit.is_a?(Integer) and field_count_limit.positive?
+					raise ArgumentError, "Field count limit must be a positive integer!"
+				end
+				
 				@field_count_limit = field_count_limit
 			end
 			
 			# The underlying IO stream.
 			attr :stream
 			
-			# @attribute [Integer | Nil] the maximum number of fields in a header or trailer section, or `nil` for no limit.
+			# @attribute [Integer] the maximum number of fields in a header or trailer section.
 			attr :field_count_limit
 			
 			# @attribute [Boolean] true if the connection is persistent.
@@ -577,7 +582,7 @@ module Protocol
 				fields = []
 				
 				while field = read_field
-					if @field_count_limit and fields.size >= @field_count_limit
+					if fields.size >= @field_count_limit
 						raise FieldCountError, "Too many header fields!"
 					end
 					
