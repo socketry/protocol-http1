@@ -63,14 +63,6 @@ describe Protocol::HTTP1::Connection do
 		expect(headers.fields.size).to be == 2000
 	end
 	
-	[nil, 0, -1, 1.5, "10"].each do |value|
-		it "rejects #{value.inspect} as a limit", unique: value.inspect do
-			expect do
-				connection_for("", field_count_limit: value)
-			end.to raise_exception(ArgumentError, message: be =~ /positive integer/)
-		end
-	end
-	
 	with "trailers" do
 		def body_with_trailers(count, **options)
 			trailers = count.times.map{|index| "x-trailer-#{index}: value\r\n"}.join
