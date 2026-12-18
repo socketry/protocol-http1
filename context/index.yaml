@@ -10,3 +10,8 @@ files:
   title: Getting Started
   description: This guide explains how to get started with `protocol-http1`, a low-level
     implementation of the HTTP/1 protocol for building HTTP clients and servers.
+- path: message-limits.md
+  title: Message Limits
+  description: This guide explains the limits that bound how much of an HTTP/1 message
+    `protocol-http1` buffers before handing it to the application, and how to configure
+    them.

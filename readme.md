@@ -26,6 +26,8 @@ Please see the [project documentation](https://socketry.github.io/protocol-http1
 
   - [Getting Started](https://socketry.github.io/protocol-http1/guides/getting-started/index) - This guide explains how to get started with `protocol-http1`, a low-level implementation of the HTTP/1 protocol for building HTTP clients and servers.
 
+  - [Message Limits](https://socketry.github.io/protocol-http1/guides/message-limits/index) - This guide explains the limits that bound how much of an HTTP/1 message `protocol-http1` buffers before handing it to the application, and how to configure them.
+
 ## Releases
 
 Please see the [project releases](https://socketry.github.io/protocol-http1/releases/index) for all releases.

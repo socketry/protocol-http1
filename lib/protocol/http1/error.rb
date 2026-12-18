@@ -15,13 +15,17 @@ module Protocol
 		class ProtocolError < Error
 		end
 		
-		# The request line was too long.
-		class LineLengthError < Error
-		end
-		
 		# The request was not able to be parsed correctly, or failed some kind of validation.
 		class BadRequest < Error
 			include Protocol::HTTP::BadRequest
+		end
+		
+		# A line was longer than the connection's line length limit.
+		class LineLengthError < BadRequest
+		end
+		
+		# A message head or trailer section was larger than the connection's head size limit.
+		class HeadSizeError < BadRequest
 		end
 		
 		# A header name or value was invalid, e.g. contains invalid characters.
