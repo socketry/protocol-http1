@@ -18,15 +18,15 @@ describe Protocol::HTTP1::Connection do
 		"GET / HTTP/1.1\r\n#{fields}\r\n"
 	end
 	
-	it "has a default header count limit" do
+	it "has a default field count limit" do
 		connection = connection_for("")
 		
-		expect(connection.header_count_limit).to be == Protocol::HTTP1::DEFAULT_HEADER_COUNT_LIMIT
-		expect(Protocol::HTTP1::DEFAULT_HEADER_COUNT_LIMIT).to be == 1024
+		expect(connection.field_count_limit).to be == Protocol::HTTP1::DEFAULT_FIELD_COUNT_LIMIT
+		expect(Protocol::HTTP1::DEFAULT_FIELD_COUNT_LIMIT).to be == 1024
 	end
 	
 	it "accepts exactly the limit" do
-		connection = connection_for(request_with(3), header_count_limit: 3)
+		connection = connection_for(request_with(3), field_count_limit: 3)
 		
 		authority, method, target, version, headers, body = connection.read_request
 		
@@ -34,29 +34,29 @@ describe Protocol::HTTP1::Connection do
 	end
 	
 	it "rejects one field over the limit" do
-		connection = connection_for(request_with(4), header_count_limit: 3)
+		connection = connection_for(request_with(4), field_count_limit: 3)
 		
 		expect do
 			connection.read_request
-		end.to raise_exception(Protocol::HTTP1::HeaderCountError, message: be == "Too many header fields!")
+		end.to raise_exception(Protocol::HTTP1::FieldCountError, message: be == "Too many header fields!")
 	end
 	
 	it "is a bad request" do
-		expect(Protocol::HTTP1::HeaderCountError.ancestors).to be(:include?, Protocol::HTTP1::BadRequest)
-		expect(Protocol::HTTP1::HeaderCountError.ancestors).to be(:include?, Protocol::HTTP::BadRequest)
+		expect(Protocol::HTTP1::FieldCountError.ancestors).to be(:include?, Protocol::HTTP1::BadRequest)
+		expect(Protocol::HTTP1::FieldCountError.ancestors).to be(:include?, Protocol::HTTP::BadRequest)
 	end
 	
 	it "rejects a response with too many fields" do
 		fields = 4.times.map{|index| "x-field-#{index}: value\r\n"}.join
-		connection = connection_for("HTTP/1.1 204 No Content\r\n#{fields}\r\n", state: :open, header_count_limit: 3)
+		connection = connection_for("HTTP/1.1 204 No Content\r\n#{fields}\r\n", state: :open, field_count_limit: 3)
 		
 		expect do
 			connection.read_response("GET")
-		end.to raise_exception(Protocol::HTTP1::HeaderCountError)
+		end.to raise_exception(Protocol::HTTP1::FieldCountError)
 	end
 	
 	it "can be disabled" do
-		connection = connection_for(request_with(2000), header_count_limit: nil)
+		connection = connection_for(request_with(2000), field_count_limit: nil)
 		
 		authority, method, target, version, headers, body = connection.read_request
 		
@@ -72,26 +72,26 @@ describe Protocol::HTTP1::Connection do
 		end
 		
 		it "accepts exactly the limit" do
-			body = body_with_trailers(3, header_count_limit: 3)
+			body = body_with_trailers(3, field_count_limit: 3)
 			
 			expect(body.read).to be == "Hello"
 			expect(body.read).to be_nil
 		end
 		
 		it "rejects one field over the limit" do
-			body = body_with_trailers(4, header_count_limit: 3)
+			body = body_with_trailers(4, field_count_limit: 3)
 			
 			expect(body.read).to be == "Hello"
 			
 			expect do
 				body.read
-			end.to raise_exception(Protocol::HTTP1::HeaderCountError, message: be == "Too many trailer fields!")
+			end.to raise_exception(Protocol::HTTP1::FieldCountError, message: be == "Too many trailer fields!")
 		ensure
 			body&.close
 		end
 		
 		it "counts trailer fields separately from header fields" do
-			connection = connection_for("POST / HTTP/1.1\r\nhost: localhost\r\ntransfer-encoding: chunked\r\nx-a: 1\r\n\r\n5\r\nHello\r\n0\r\nx-t1: 1\r\nx-t2: 2\r\nx-t3: 3\r\n\r\n", header_count_limit: 3)
+			connection = connection_for("POST / HTTP/1.1\r\nhost: localhost\r\ntransfer-encoding: chunked\r\nx-a: 1\r\n\r\n5\r\nHello\r\n0\r\nx-t1: 1\r\nx-t2: 2\r\nx-t3: 3\r\n\r\n", field_count_limit: 3)
 			
 			authority, method, target, version, headers, body = connection.read_request
 			

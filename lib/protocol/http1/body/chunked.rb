@@ -150,11 +150,11 @@ module Protocol
 				# Read the trailer from the connection, and add any headers to the trailer.
 				def read_trailer
 					count = 0
-					limit = @connection.header_count_limit
+					limit = @connection.field_count_limit
 					
 					while field = @connection.read_field
 						if limit and count >= limit
-							raise HeaderCountError, "Too many trailer fields!"
+							raise FieldCountError, "Too many trailer fields!"
 						end
 						
 						count += 1
