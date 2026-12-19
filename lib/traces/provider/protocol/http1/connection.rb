@@ -32,7 +32,7 @@ Traces::Provider(Protocol::HTTP1::Connection) do
 		end
 	end
 	
-	def write_interim_response(version, status, headers, reason = nil)
+	def write_interim_response(version, status, headers = nil, reason = nil)
 		attributes = {
 			version: version,
 			status: status,
