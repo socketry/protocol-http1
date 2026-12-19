@@ -32,6 +32,22 @@ Please see the [project documentation](https://socketry.github.io/protocol-http1
 
 Please see the [project releases](https://socketry.github.io/protocol-http1/releases/index) for all releases.
 
+### v0.42.0
+
+  - `Protocol::HTTP1::Connection#write_body` accepts a trailing `request` argument. When true, an HTTP/1.0 body of unknown length raises `ProtocolError` instead of being written close-delimited, which the server would read as the next request. Clients should pass it when writing request bodies.
+  - Reject `transfer-encoding` in HTTP/1.0 messages and requests whose final transfer coding is not `chunked` with `BadRequest`, and mark the connection as non-persistent, as required by RFC 9112 for reliable message framing.
+  - Reject requests whose `transfer-encoding` is anything other than exactly `chunked` (e.g. `gzip, chunked`), since no other transfer coding is decoded and the application would otherwise receive a still-encoded body. Reject any message that applies `chunked` more than once, including across multiple `transfer-encoding` headers.
+  - Only accept `HTTP/1.x` versions (case-sensitive) in request lines (`InvalidRequest`) and response status lines (`BadRequest`). Previously versions such as `HTTP/2.0`, `HTTP/0.9`, `HTTP/1x1` or `http/1.1` were accepted and treated as HTTP/1.1.
+  - Ignore the `upgrade` header in HTTP/1.0 requests, as required by RFC 9110 Section 7.8, so the request body is framed by the remaining headers rather than being read until the connection is closed.
+  - `Protocol::HTTP1::Connection#read_body` takes `request` instead of `remainder` as its second argument, matching `write_body`. It defaults to `true`, so `read_body(headers)` keeps request framing and never reads until the connection is closed. Callers passing `true` to read a response body should now pass `false`.
+  - `Protocol::HTTP1::Connection#read_request_body` and `#read_response_body` take the message `version` as an additional argument. Subclasses overriding them must accept it.
+  - Strip trailing optional whitespace (space and horizontal tab) from received header and chunked trailer field values, so that values such as ` transfer-encoding: chunked  ` and ` connection: close  ` are interpreted correctly. Other characters, such as vertical tab and form feed, are preserved. Header and trailer sections are now parsed by `Protocol::HTTP1::Connection#read_field`.
+  - Limit the number of fields in a header or trailer section with the `field_count_limit:` connection option, defaulting to `DEFAULT_FIELD_COUNT_LIMIT` (1024). Exceeding it raises `Protocol::HTTP1::FieldCountError`, a `BadRequest`. Previously a peer could send an unlimited number of fields.
+  - Limit every line to `line_length_limit` bytes (`DEFAULT_LINE_LENGTH_LIMIT`, 8 KiB, including the CRLF), and every message head and trailer section to `head_size_limit` bytes (`DEFAULT_HEAD_SIZE_LIMIT`, 32 KiB), alongside `field_count_limit`. Exceeding the head size raises `Protocol::HTTP1::HeadSizeError`. See the message limits guide; these limits are shared with base-http.
+  - `Protocol::HTTP1::LineLengthError` is now a `BadRequest`, so a server responds `400 Bad Request` to an overlong line rather than closing the connection without a response.
+  - `maximum_line_length:` and `DEFAULT_MAXIMUM_LINE_LENGTH` are deprecated in favour of `line_length_limit:` and `DEFAULT_LINE_LENGTH_LIMIT`.
+  - `Protocol::HTTP1::Connection#read_trailer_fields` reads a trailer section within the limits, and is used by `Protocol::HTTP1::Body::Chunked`.
+
 ### v0.41.0
 
   - Map remote socket failures to `Protocol::HTTP::RemoteError` and prevent connection reuse.
@@ -67,11 +83,6 @@ Please see the [project releases](https://socketry.github.io/protocol-http1/rele
 ### v0.36.0
 
   - Indicate trailers from chunked body for better validation by `Protocol::HTTP::Headers`.
-
-### v0.35.2
-
-  - Tidy up implementation of `read_line?` to handle line length errors and protocol violations more clearly.
-  - Improve error handling for unexpected connection closures (`Errno::ECONNRESET`) in `read_line?`.
 
 ## Contributing
 

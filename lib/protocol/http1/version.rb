@@ -5,6 +5,6 @@
 
 module Protocol
 	module HTTP1
-		VERSION = "0.41.1"
+		VERSION = "0.42.0"
 	end
 end
