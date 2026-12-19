@@ -79,7 +79,7 @@ module Protocol
 			# @parameter line_length_limit [Integer] the maximum length of any line, including its CRLF, a positive integer.
 			# @parameter head_size_limit [Integer] the maximum size of a message head or trailer section, including every CRLF, a positive integer.
 			# @parameter field_count_limit [Integer] the maximum number of fields in a header or trailer section, a positive integer.
-			# @parameter maximum_line_length [Integer | Nil] deprecated alias for `line_length_limit`.
+			# @parameter maximum_line_length [Integer | Nil] deprecated alias for `line_length_limit`, which takes precedence when given. `nil` uses `line_length_limit`; it does not disable the limit.
 			def initialize(stream, persistent: true, state: :idle, line_length_limit: DEFAULT_LINE_LENGTH_LIMIT, head_size_limit: DEFAULT_HEAD_SIZE_LIMIT, field_count_limit: DEFAULT_FIELD_COUNT_LIMIT, maximum_line_length: nil)
 				@stream = stream
 				
@@ -439,19 +439,20 @@ module Protocol
 				if line = @stream.gets(CRLF, limit)
 					size = line.bytesize
 					
-					unless line.chomp!(CRLF)
-						if size == limit
-							if limit < @line_length_limit
-								# The line has used up the rest of the head or trailer section:
-								raise HeadSizeError, @head_size_message
-							else
-								# The request line, response line, field line, or chunk line is too long:
-								raise LineLengthError, "Line too long!"
-							end
+					# A line is over the limit if it filled the limit without a CRLF, or if the stream returned more than the limit: `IO::Stream#gets` includes a CRLF which straddles the limit.
+					if size > limit or (size == limit and !line.end_with?(CRLF))
+						if limit < @line_length_limit
+							# The line has used up the rest of the head or trailer section:
+							raise HeadSizeError, @head_size_message
 						else
-							# This means the line was not terminated properly, which is a protocol violation:
-							raise ProtocolError, "Line not terminated properly!"
+							# The request line, response line, field line, or chunk line is too long:
+							raise LineLengthError, "Line too long!"
 						end
+					end
+					
+					unless line.chomp!(CRLF)
+						# This means the line was not terminated properly, which is a protocol violation:
+						raise ProtocolError, "Line not terminated properly!"
 					end
 					
 					@head_size_remaining = remaining - size if remaining

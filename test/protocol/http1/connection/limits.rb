@@ -7,15 +7,16 @@ require "protocol/http1/connection"
 require "protocol/http1/body/chunked"
 require "stringio"
 require "socket"
+require "io/stream"
 
 # Conformance tests for the HTTP/1 limits shared with base-http: every limit is inclusive, so a value equal to the limit is accepted and one more is rejected.
-describe Protocol::HTTP1::Connection do
+AMessageWithLimits = Sus::Shared("a message with limits") do
 	let(:line_length_limit) {32}
 	let(:head_size_limit) {128}
 	let(:field_count_limit) {8}
 	
 	def connection_for(data, **options)
-		subject.new(StringIO.new(data.b), line_length_limit: line_length_limit, head_size_limit: head_size_limit, field_count_limit: field_count_limit, **options)
+		Protocol::HTTP1::Connection.new(stream_for(data.b), line_length_limit: line_length_limit, head_size_limit: head_size_limit, field_count_limit: field_count_limit, **options)
 	end
 	
 	# A field line of exactly `size` bytes, including its CRLF.
@@ -47,7 +48,7 @@ describe Protocol::HTTP1::Connection do
 	
 	with "defaults" do
 		it "has the shared default limits" do
-			connection = subject.new(StringIO.new)
+			connection = Protocol::HTTP1::Connection.new(StringIO.new)
 			
 			expect(connection.line_length_limit).to be == Protocol::HTTP1::DEFAULT_LINE_LENGTH_LIMIT
 			expect(connection.head_size_limit).to be == Protocol::HTTP1::DEFAULT_HEAD_SIZE_LIMIT
@@ -59,7 +60,7 @@ describe Protocol::HTTP1::Connection do
 		end
 		
 		it "accepts the deprecated maximum_line_length option" do
-			connection = subject.new(StringIO.new, maximum_line_length: 100)
+			connection = Protocol::HTTP1::Connection.new(StringIO.new, maximum_line_length: 100)
 			
 			expect(connection.line_length_limit).to be == 100
 			expect(connection.maximum_line_length).to be == 100
@@ -96,7 +97,7 @@ describe Protocol::HTTP1::Connection do
 		
 		it "rejects an unterminated line as soon as the limit is buffered" do
 			input, output = IO.pipe
-			connection = subject.new(input, line_length_limit: line_length_limit)
+			connection = Protocol::HTTP1::Connection.new(input, line_length_limit: line_length_limit)
 			
 			# The line is never terminated and the pipe stays open, so this would block if the limit were not enforced eagerly:
 			output.write("x" * line_length_limit)
@@ -186,7 +187,7 @@ describe Protocol::HTTP1::Connection do
 			head = start_line + field_lines(head_size_limit - start_line.bytesize - 2) + "\r\n"
 			local, remote = Socket.pair(:UNIX, :STREAM)
 			remote.write(head + head)
-			connection = subject.new(local, line_length_limit: line_length_limit, head_size_limit: head_size_limit, field_count_limit: field_count_limit)
+			connection = Protocol::HTTP1::Connection.new(local, line_length_limit: line_length_limit, head_size_limit: head_size_limit, field_count_limit: field_count_limit)
 			
 			connection.read_request
 			connection.write_response("HTTP/1.1", 204, {})
@@ -243,5 +244,70 @@ describe Protocol::HTTP1::Connection do
 				expect(error.ancestors).to be(:include?, Protocol::HTTP::BadRequest)
 			end
 		end
+	end
+	
+	with "a line whose CRLF straddles the limit" do
+		it "rejects a start line one byte longer" do
+			# The CR is the last byte within the limit, and the LF is one byte beyond it:
+			path = "/" + "a" * (line_length_limit - 15)
+			connection = connection_for("GET #{path} HTTP/1.1\r\n\r\n")
+			
+			expect{connection.read_request}.to raise_exception(Protocol::HTTP1::LineLengthError)
+		end
+		
+		it "rejects a head whose final empty line straddles the limit" do
+			start_line = "GET / HTTP/1.1\r\n"
+			head = start_line + field_lines(head_size_limit - start_line.bytesize - 1) + "\r\n"
+			expect(head.bytesize).to be == head_size_limit + 1
+			
+			expect{connection_for(head).read_request}.to raise_exception(Protocol::HTTP1::HeadSizeError)
+		end
+		
+		it "rejects a head whose field line straddles the limit" do
+			start_line = "GET / HTTP/1.1\r\n"
+			# The last field line ends one byte past the head's budget, and more fields follow:
+			head = start_line + field_lines(head_size_limit - start_line.bytesize + 1) + "x: v\r\n\r\n"
+			
+			expect{connection_for(head).read_request}.to raise_exception(Protocol::HTTP1::HeadSizeError)
+		end
+		
+		it "rejects a trailer section whose field line straddles the limit" do
+			trailer = field_lines(head_size_limit + 1) + "x: v\r\n\r\n"
+			body = Protocol::HTTP1::Body::Chunked.new(connection_for("5\r\nHello\r\n0\r\n" + trailer, state: :open), Protocol::HTTP::Headers.new)
+			
+			expect(body.read).to be == "Hello"
+			expect{body.read}.to raise_exception(Protocol::HTTP1::HeadSizeError)
+		ensure
+			body&.close
+		end
+	end
+end
+
+describe Protocol::HTTP1::Connection do
+	with "a string stream" do
+		def stream_for(data)
+			StringIO.new(data)
+		end
+		
+		it_behaves_like AMessageWithLimits
+	end
+	
+	with "a buffered socket stream" do
+		def stream_for(data)
+			local, remote = Socket.pair(:UNIX, :STREAM)
+			(@sockets ||= []) << local << remote
+			
+			remote.write(data)
+			remote.close_write
+			
+			IO::Stream::Buffered.wrap(local)
+		end
+		
+		def after(error = nil)
+			@sockets&.each(&:close)
+			super
+		end
+		
+		it_behaves_like AMessageWithLimits
 	end
 end
