@@ -49,7 +49,14 @@ module Protocol
 		VALID_FIELD_NAME = /\A#{FIELD_NAME}\z/.freeze
 		VALID_FIELD_VALUE = /\A#{FIELD_VALUE}?\z/.freeze
 		
-		DEFAULT_MAXIMUM_LINE_LENGTH = 8192
+		# The default limit on the length of any line, including its CRLF.
+		DEFAULT_LINE_LENGTH_LIMIT = 8192
+		
+		# @deprecated Use {DEFAULT_LINE_LENGTH_LIMIT} instead.
+		DEFAULT_MAXIMUM_LINE_LENGTH = DEFAULT_LINE_LENGTH_LIMIT
+		
+		# The default limit on the size of a message head or trailer section, including every CRLF.
+		DEFAULT_HEAD_SIZE_LIMIT = 32 * 1024
 		
 		# The default limit on the number of fields in a header or trailer section.
 		DEFAULT_FIELD_COUNT_LIMIT = 1024
@@ -69,8 +76,11 @@ module Protocol
 			# @parameter stream [IO] the stream to read and write data from.
 			# @parameter persistent [Boolean] whether the connection is persistent.
 			# @parameter state [Symbol] the initial state of the connection, typically idle.
+			# @parameter line_length_limit [Integer] the maximum length of any line, including its CRLF, a positive integer.
+			# @parameter head_size_limit [Integer] the maximum size of a message head or trailer section, including every CRLF, a positive integer.
 			# @parameter field_count_limit [Integer] the maximum number of fields in a header or trailer section, a positive integer.
-			def initialize(stream, persistent: true, state: :idle, maximum_line_length: DEFAULT_MAXIMUM_LINE_LENGTH, field_count_limit: DEFAULT_FIELD_COUNT_LIMIT)
+			# @parameter maximum_line_length [Integer | Nil] deprecated alias for `line_length_limit`, which takes precedence when given. `nil` uses `line_length_limit`; it does not disable the limit.
+			def initialize(stream, persistent: true, state: :idle, line_length_limit: DEFAULT_LINE_LENGTH_LIMIT, head_size_limit: DEFAULT_HEAD_SIZE_LIMIT, field_count_limit: DEFAULT_FIELD_COUNT_LIMIT, maximum_line_length: nil)
 				@stream = stream
 				
 				@persistent = persistent
@@ -78,15 +88,31 @@ module Protocol
 				
 				@count = 0
 				
-				@maximum_line_length = maximum_line_length
+				@line_length_limit = maximum_line_length || line_length_limit
+				@head_size_limit = head_size_limit
 				@field_count_limit = field_count_limit
+				
+				# The number of bytes remaining in the head or trailer section being read, or nil outside one:
+				@head_size_remaining = nil
+				@head_size_message = nil
 			end
 			
 			# The underlying IO stream.
 			attr :stream
 			
+			# @attribute [Integer] the maximum length of any line, including its CRLF.
+			attr :line_length_limit
+			
+			# @attribute [Integer] the maximum size of a message head or trailer section, including every CRLF.
+			attr :head_size_limit
+			
 			# @attribute [Integer] the maximum number of fields in a header or trailer section.
 			attr :field_count_limit
+			
+			# @deprecated Use {line_length_limit} instead.
+			def maximum_line_length
+				@line_length_limit
+			end
 			
 			# @attribute [Boolean] true if the connection is persistent.
 			#
@@ -400,16 +426,36 @@ module Protocol
 			# @raises [LineLengthError] if the line is too long.
 			# @raises [ProtocolError] if the line is not terminated properly.
 			def read_line?
-				if line = @stream.gets(CRLF, @maximum_line_length)
-					unless line.chomp!(CRLF)
-						if line.bytesize == @maximum_line_length
-							# This basically means that the request line, response line, header, or chunked length line is too long:
-							raise LineLengthError, "Line too long!"
+				limit = @line_length_limit
+				remaining = @head_size_remaining
+				
+				# Within a head or trailer section, a line may not extend past the end of the section's budget:
+				if remaining and remaining < limit
+					raise HeadSizeError, @head_size_message if remaining.zero?
+					
+					limit = remaining
+				end
+				
+				if line = @stream.gets(CRLF, limit)
+					size = line.bytesize
+					
+					# A line is over the limit if it filled the limit without a CRLF, or if the stream returned more than the limit: `IO::Stream#gets` includes a CRLF which straddles the limit.
+					if size > limit or (size == limit and !line.end_with?(CRLF))
+						if limit < @line_length_limit
+							# The line has used up the rest of the head or trailer section:
+							raise HeadSizeError, @head_size_message
 						else
-							# This means the line was not terminated properly, which is a protocol violation:
-							raise ProtocolError, "Line not terminated properly!"
+							# The request line, response line, field line, or chunk line is too long:
+							raise LineLengthError, "Line too long!"
 						end
 					end
+					
+					unless line.chomp!(CRLF)
+						# This means the line was not terminated properly, which is a protocol violation:
+						raise ProtocolError, "Line not terminated properly!"
+					end
+					
+					@head_size_remaining = remaining - size if remaining
 				end
 				
 				return line
@@ -453,10 +499,16 @@ module Protocol
 			def read_request
 				open!
 				
-				method, path, version = read_request_line
-				return unless method
-				
-				headers = read_headers
+				begin
+					start_section(HEAD_TOO_LARGE)
+					
+					method, path, version = read_request_line
+					return unless method
+					
+					headers = read_headers
+				ensure
+					@head_size_remaining = nil
+				end
 				
 				# If we are not persistent, we can't become persistent even if the request might allow it:
 				if @persistent
@@ -517,9 +569,14 @@ module Protocol
 					raise ProtocolError, "Cannot read response in state: #{@state}!"
 				end
 				
-				version, status, reason = read_response_line
-				
-				headers = read_headers
+				begin
+					start_section(HEAD_TOO_LARGE)
+					
+					version, status, reason = read_response_line
+					headers = read_headers
+				ensure
+					@head_size_remaining = nil
+				end
 				
 				if @persistent
 					@persistent = persistent?(version, method, headers)
@@ -574,17 +631,22 @@ module Protocol
 			# @raises [BadHeader] if a header could not be parsed.
 			# @raises [FieldCountError] if there are more fields than {field_count_limit}.
 			def read_headers
-				fields = []
+				return HTTP::Headers.new(read_fields(TOO_MANY_HEADER_FIELDS))
+			end
+			
+			# Read the fields of a trailer section, after the last chunk of a chunked body.
+			#
+			# @returns [Array(Tuple(String, String))] the trailer field names and values.
+			# @raises [EOFError] if the connection is closed.
+			# @raises [BadHeader] if a field could not be parsed.
+			# @raises [FieldCountError] if there are more fields than {field_count_limit}.
+			# @raises [HeadSizeError] if the trailer section is larger than {head_size_limit}.
+			def read_trailer_fields
+				start_section(TRAILER_TOO_LARGE)
 				
-				while field = read_field
-					if fields.size >= @field_count_limit
-						raise FieldCountError, "Too many header fields!"
-					end
-					
-					fields << field
-				end
-				
-				return HTTP::Headers.new(fields)
+				return read_fields(TOO_MANY_TRAILER_FIELDS)
+			ensure
+				@head_size_remaining = nil
 			end
 			
 			# Transition to the half-closed local state, in other words, the connection is closed for writing.
@@ -1155,6 +1217,32 @@ module Protocol
 			end
 			
 			private
+			
+			HEAD_TOO_LARGE = "Head too large!"
+			TRAILER_TOO_LARGE = "Trailer section too large!"
+			TOO_MANY_HEADER_FIELDS = "Too many header fields!"
+			TOO_MANY_TRAILER_FIELDS = "Too many trailer fields!"
+			private_constant :HEAD_TOO_LARGE, :TRAILER_TOO_LARGE, :TOO_MANY_HEADER_FIELDS, :TOO_MANY_TRAILER_FIELDS
+			
+			# Limit the lines read until the section ends to {head_size_limit} bytes in total. The caller must reset `@head_size_remaining` to nil when the section ends.
+			def start_section(message)
+				@head_size_remaining = @head_size_limit
+				@head_size_message = message
+			end
+			
+			def read_fields(message)
+				fields = []
+				
+				while field = read_field
+					if fields.size >= @field_count_limit
+						raise FieldCountError, message
+					end
+					
+					fields << field
+				end
+				
+				return fields
+			end
 			
 			def write_stream(data)
 				@stream.write(data)

@@ -56,7 +56,7 @@ describe Protocol::HTTP1::Connection do
 	end
 	
 	it "can be raised" do
-		connection = connection_for(request_with(2000), field_count_limit: 2000)
+		connection = connection_for(request_with(2000), field_count_limit: 2000, head_size_limit: 1024 * 1024)
 		
 		authority, method, target, version, headers, body = connection.read_request
 		

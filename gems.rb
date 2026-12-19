@@ -31,5 +31,6 @@ group :test do
 	gem "bake-test-external"
 	
 	gem "stringio"
+	gem "io-stream", "~> 0.15"
 	gem "traces"
 end

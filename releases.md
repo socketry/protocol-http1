@@ -11,6 +11,10 @@
   - `Protocol::HTTP1::Connection#read_request_body` and `#read_response_body` take the message `version` as an additional argument. Subclasses overriding them must accept it.
   - Strip trailing optional whitespace (space and horizontal tab) from received header and chunked trailer field values, so that values such as `transfer-encoding: chunked ` and `connection: close ` are interpreted correctly. Other characters, such as vertical tab and form feed, are preserved. Header and trailer sections are now parsed by `Protocol::HTTP1::Connection#read_field`.
   - Limit the number of fields in a header or trailer section with the `field_count_limit:` connection option, defaulting to `DEFAULT_FIELD_COUNT_LIMIT` (1024). Exceeding it raises `Protocol::HTTP1::FieldCountError`, a `BadRequest`. Previously a peer could send an unlimited number of fields.
+  - Limit every line to `line_length_limit` bytes (`DEFAULT_LINE_LENGTH_LIMIT`, 8 KiB, including the CRLF), and every message head and trailer section to `head_size_limit` bytes (`DEFAULT_HEAD_SIZE_LIMIT`, 32 KiB), alongside `field_count_limit`. Exceeding the head size raises `Protocol::HTTP1::HeadSizeError`. See the message limits guide; these limits are shared with base-http.
+  - `Protocol::HTTP1::LineLengthError` is now a `BadRequest`, so a server responds `400 Bad Request` to an overlong line rather than closing the connection without a response.
+  - `maximum_line_length:` and `DEFAULT_MAXIMUM_LINE_LENGTH` are deprecated in favour of `line_length_limit:` and `DEFAULT_LINE_LENGTH_LIMIT`.
+  - `Protocol::HTTP1::Connection#read_trailer_fields` reads a trailer section within the limits, and is used by `Protocol::HTTP1::Body::Chunked`.
 
 ## v0.41.0
 
