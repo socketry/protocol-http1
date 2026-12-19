@@ -28,6 +28,10 @@ module Protocol
 		class BadHeader < BadRequest
 		end
 		
+		# A header or trailer section contained more fields than the connection's field count limit.
+		class FieldCountError < BadRequest
+		end
+		
 		# Indicates that the request is invalid for some reason, e.g. syntax error, invalid headers, etc.
 		class InvalidRequest < BadRequest
 		end
