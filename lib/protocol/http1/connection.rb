@@ -349,21 +349,26 @@ module Protocol
 			
 			# Write an interim response to the connection. It is expected you will eventually write the final response after this method.
 			#
+			# HTTP/1.0 does not define any interim status codes, so nothing is written for an HTTP/1.0 version (RFC 9110 Section 15.2).
+			#
 			# @parameter version [String] the HTTP version.
 			# @parameter status [Integer] the HTTP status code.
-			# @parameter headers [Hash] the HTTP headers.
+			# @parameter headers [Hash | Nil] the HTTP headers, if any.
 			# @parameter reason [String] the reason phrase, defaults to the standard reason phrase for the status code.
 			# @raises [ProtocolError] if the connection is not in the open or half-closed remote state.
-			def write_interim_response(version, status, headers, reason = nil)
+			def write_interim_response(version, status, headers = nil, reason = nil)
 				reason ||= Protocol::HTTP::Status.description(status)
 				
 				unless @state == :open or @state == :half_closed_remote
 					raise ProtocolError, "Cannot write interim response in state: #{@state}!"
 				end
 				
+				# A server must not send an interim response to an HTTP/1.0 client:
+				return if version == HTTP10
+				
 				write_stream("#{version} #{status} #{reason}\r\n")
 				
-				write_headers(headers)
+				write_headers(headers) if headers
 				
 				write_stream("\r\n")
 				flush_stream

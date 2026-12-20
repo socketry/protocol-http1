@@ -376,6 +376,36 @@ describe Protocol::HTTP1::Connection do
 			
 			expect(client.stream.read).to be == "HTTP/1.1 100 Continue\r\n\r\n"
 		end
+		
+		it "can write an interim response without headers" do
+			server.open!
+			
+			server.write_interim_response("HTTP/1.1", 100)
+			server.write_interim_response("HTTP/1.1", 102, nil)
+			server.close
+			
+			expect(client.stream.read).to be == "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 102 Processing\r\n\r\n"
+		end
+		
+		it "can write an interim response with headers" do
+			server.open!
+			
+			server.write_interim_response("HTTP/1.1", 103, {"link" => "</style.css>; rel=preload"})
+			server.close
+			
+			expect(client.stream.read).to be == "HTTP/1.1 103 Early Hints\r\nlink: </style.css>; rel=preload\r\n\r\n"
+		end
+		
+		it "does not write an interim response for HTTP/1.0" do
+			server.open!
+			
+			server.write_interim_response("HTTP/1.0", 100)
+			server.write_interim_response("HTTP/1.0", 103, {"link" => "</style.css>; rel=preload"})
+			server.write_response("HTTP/1.0", 200, {}, nil)
+			server.close
+			
+			expect(client.stream.read).to be == "HTTP/1.0 200 OK\r\n"
+		end
 	end
 	
 	with "#persistent?" do
