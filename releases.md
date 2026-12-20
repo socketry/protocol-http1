@@ -1,6 +1,6 @@
 # Releases
 
-## Unreleased
+## v0.42.1
 
   - `Protocol::HTTP1::Connection#write_interim_response` accepts `nil` (or omitted) headers. Previously it raised `NoMethodError` after writing the status line, leaving a partial response on the connection.
   - `Protocol::HTTP1::Connection#write_interim_response` writes nothing for an HTTP/1.0 version, as a server must not send a 1xx response to an HTTP/1.0 client (RFC 9110 Section 15.2). The state is still checked.
