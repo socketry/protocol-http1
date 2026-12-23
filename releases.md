@@ -1,5 +1,9 @@
 # Releases
 
+## Unreleased
+
+  - Reject chunk extensions containing a bare CR, LF or NUL with `BadRequest`, rather than ignoring them. A proxy could treat a bare LF as the end of the line, and disagree about where the request ends, which could allow request smuggling.
+
 ## v0.43.0
 
   - `Protocol::HTTP1::Connection#write_interim_response` accepts `nil` (or omitted) headers. Previously it raised `NoMethodError` after writing the status line, leaving a partial response on the connection.

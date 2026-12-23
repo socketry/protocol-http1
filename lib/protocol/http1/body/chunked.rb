@@ -100,10 +100,15 @@ module Protocol
 							@remaining = nil
 							@count += 1
 						else
-							length, _extensions = @connection.read_line.split(";", 2)
+							length, extensions = @connection.read_line.split(";", 2)
 							
 							unless length =~ VALID_CHUNK_LENGTH
 								raise BadRequest, "Invalid chunk length: #{length.inspect}"
+							end
+							
+							# Extensions are ignored, but must be valid. A proxy could treat a bare LF as the end of the line, and disagree about where the body ends:
+							if extensions and !extensions.match?(VALID_FIELD_VALUE)
+								raise BadRequest, "Invalid chunk extensions: #{extensions.inspect}"
 							end
 							
 							length = Integer(length, 16)
