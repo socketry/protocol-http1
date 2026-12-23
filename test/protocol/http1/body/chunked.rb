@@ -112,6 +112,32 @@ describe Protocol::HTTP1::Body::Chunked do
 			expect{body.read}.to raise_exception(Protocol::HTTP1::BadRequest)
 		end
 		
+		with "chunk extensions" do
+			let(:buffer) {StringIO.new("b;name=value;other=\"quoted value\";flag\r\n#{content}\r\n0;last\r\n\r\n")}
+			
+			it "ignores the extensions" do
+				expect(body.join).to be == content
+			end
+		end
+		
+		with "invalid chunk extensions" do
+			["\n", "\r", "\0"].each do |character|
+				it "rejects #{character.inspect}" do
+					buffer = StringIO.new("b;name#{character}value\r\n#{content}\r\n0\r\n\r\n")
+					body = subject.new(Protocol::HTTP1::Connection.new(buffer, state: :open), headers)
+					
+					expect{body.read}.to raise_exception(Protocol::HTTP1::BadRequest, message: be =~ /Invalid chunk extensions/)
+				end
+				
+				it "rejects #{character.inspect} in the last chunk" do
+					buffer = StringIO.new("0;#{character}\r\n\r\n")
+					body = subject.new(Protocol::HTTP1::Connection.new(buffer, state: :open), headers)
+					
+					expect{body.read}.to raise_exception(Protocol::HTTP1::BadRequest, message: be =~ /Invalid chunk extensions/)
+				end
+			end
+		end
+		
 		with "trailer" do
 			let(:postfix) {"ETag: abcd\r\n"}
 			
