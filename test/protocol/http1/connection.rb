@@ -737,6 +737,46 @@ describe Protocol::HTTP1::Connection do
 				expect(body).to be_nil
 			end
 		end
+		
+		with "incomplete body" do
+			# Like `Async::Stop`, this is not a `StandardError`:
+			let(:stopped) {Class.new(Exception)}
+			
+			let(:body) do
+				::Protocol::HTTP::Body::Writable.new.tap do |body|
+					body.write("Hello")
+				end
+			end
+			
+			before do
+				# The remote end has already finished, e.g. the response was read before the request body was written:
+				server.receive_end_stream!
+			end
+			
+			it "is not persistent if writing the body fails" do
+				expect(body).to receive(:read).and_raise(IOError, "Body failed!")
+				
+				expect do
+					server.write_chunked_body(body, false)
+				end.to raise_exception(IOError)
+				
+				expect(server).not.to be(:persistent)
+				expect(server).to be(:closed?)
+				expect(server).not.to be(:idle?)
+			end
+			
+			it "is not persistent if writing the body is stopped" do
+				expect(body).to receive(:read).and_raise(stopped)
+				
+				expect do
+					server.write_chunked_body(body, false)
+				end.to raise_exception(stopped)
+				
+				expect(server).not.to be(:persistent)
+				expect(server).to be(:closed?)
+				expect(server).not.to be(:idle?)
+			end
+		end
 	end
 	
 	with "#write_fixed_length_body" do
@@ -787,6 +827,46 @@ describe Protocol::HTTP1::Connection do
 				expect(body).to be_a(Protocol::HTTP::Body::Head)
 				expect(body.length).to be == 10
 				expect(body.read).to be_nil
+			end
+		end
+		
+		with "incomplete body" do
+			# Like `Async::Stop`, this is not a `StandardError`:
+			let(:stopped) {Class.new(Exception)}
+			
+			let(:body) do
+				::Protocol::HTTP::Body::Writable.new.tap do |body|
+					body.write("Hello")
+				end
+			end
+			
+			before do
+				# The remote end has already finished, e.g. the response was read before the request body was written:
+				server.receive_end_stream!
+			end
+			
+			it "is not persistent if writing the body fails" do
+				expect(body).to receive(:read).and_raise(IOError, "Body failed!")
+				
+				expect do
+					server.write_fixed_length_body(body, 10, false)
+				end.to raise_exception(IOError)
+				
+				expect(server).not.to be(:persistent)
+				expect(server).to be(:closed?)
+				expect(server).not.to be(:idle?)
+			end
+			
+			it "is not persistent if writing the body is stopped" do
+				expect(body).to receive(:read).and_raise(stopped)
+				
+				expect do
+					server.write_fixed_length_body(body, 10, false)
+				end.to raise_exception(stopped)
+				
+				expect(server).not.to be(:persistent)
+				expect(server).to be(:closed?)
+				expect(server).not.to be(:idle?)
 			end
 		end
 	end

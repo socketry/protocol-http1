@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+  - A connection is no longer persistent if a request or response body was not completely written, e.g. because the body failed or the task was stopped. Previously, the connection could be reused, and the remote end would read the next message as part of the incomplete body.
   - Reject chunk extensions containing a bare CR, LF or NUL with `BadRequest`, rather than ignoring them. A proxy could treat a bare LF as the end of the line, and disagree about where the request ends, which could allow request smuggling.
 
 ## v0.43.0

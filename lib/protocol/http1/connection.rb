@@ -781,11 +781,16 @@ module Protocol
 						raise ContentLengthError, "Wrote #{chunk_length} bytes, but content length was #{length} bytes!"
 					end
 				end
+				
+				complete = true
 			rescue => error
 				raise
 			ensure
 				# Close the body after the response is fully flushed, so that completion callbacks run after the client has received the response:
 				body.close(error)
+				
+				# If the body was not completely written, e.g. due to an error or the task being stopped, the connection cannot be reused, as the remote end would read the next message as part of this body:
+				@persistent = false unless complete
 				
 				self.send_end_stream!
 			end
@@ -828,11 +833,16 @@ module Protocol
 					
 					flush_stream
 				end
+				
+				complete = true
 			rescue => error
 				raise
 			ensure
 				# Close the body after the complete chunked response (including terminal chunk) is flushed, so that completion callbacks don't block the client from seeing the response as complete:
 				body.close(error)
+				
+				# If the body was not completely written, e.g. due to an error or the task being stopped, the connection cannot be reused, as the remote end would read the next message as part of this body:
+				@persistent = false unless complete
 				
 				self.send_end_stream!
 			end
