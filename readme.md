@@ -32,6 +32,11 @@ Please see the [project documentation](https://socketry.github.io/protocol-http1
 
 Please see the [project releases](https://socketry.github.io/protocol-http1/releases/index) for all releases.
 
+### v0.43.1
+
+  - A connection is no longer persistent if a request or response body was not completely written, e.g. because the body failed or the task was stopped. Previously, the connection could be reused, and the remote end would read the next message as part of the incomplete body.
+  - Reject chunk extensions containing a bare CR, LF or NUL with `BadRequest`, rather than ignoring them. A proxy could treat a bare LF as the end of the line, and disagree about where the request ends, which could allow request smuggling.
+
 ### v0.43.0
 
   - `Protocol::HTTP1::Connection#write_interim_response` accepts `nil` (or omitted) headers. Previously it raised `NoMethodError` after writing the status line, leaving a partial response on the connection.
@@ -80,10 +85,6 @@ Please see the [project releases](https://socketry.github.io/protocol-http1/rele
 ### v0.37.1
 
   - Defer `body.close` in `write_chunked_body`, `write_fixed_length_body`, and `write_body_and_close` until after the response is fully written and flushed. Previously, `body.each` called `close` in its `ensure` block before the terminal chunk (chunked encoding) or final flush was written, causing `rack.response_finished` callbacks to delay the client-visible response completion.
-
-### v0.37.0
-
-  - `Protocol::HTTP1::BadRequest` now includes `Protocol::HTTP::BadRequest` for better interoperability and handling of bad request errors across different HTTP protocol implementations.
 
 ## Contributing
 
