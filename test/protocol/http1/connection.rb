@@ -779,6 +779,123 @@ describe Protocol::HTTP1::Connection do
 		end
 	end
 	
+	with "#write_error" do
+		let(:response) {"HTTP/1.1 413 Content Too Large\r\nconnection: close\r\ncontent-length: 9\r\n\r\ntoo large"}
+		
+		before do
+			client.open!
+		end
+		
+		it "is nil if nothing failed" do
+			client.write_body("HTTP/1.1", ::Protocol::HTTP::Body::Buffered.wrap(["Hello"]))
+			
+			expect(client.write_error).to be_nil
+			expect(client.persistent).to be == true
+		end
+		
+		it "records the error and keeps a response which was already sent readable" do
+			# The server answers before reading the request body, and closes the connection:
+			server.stream.write(response)
+			server.stream.close
+			
+			expect do
+				client.write_body("HTTP/1.1", ::Protocol::HTTP::Body::Buffered.wrap(["x" * 1024] * 1024))
+			end.to raise_exception(Protocol::HTTP::RemoteError)
+			
+			expect(client.write_error).to be_a(Protocol::HTTP::RemoteError)
+			expect(client.write_error.cause).to be_a(Errno::EPIPE)
+			expect(client.persistent).to be == false
+			expect(client).to be(:half_closed_local?)
+			
+			version, status, reason, headers, body = client.read_response("POST")
+			
+			expect(status).to be == 413
+			expect(body.join).to be == "too large"
+			expect(client).to be(:closed?)
+		end
+		
+		it "keeps the first error" do
+			server.stream.close
+			
+			expect{client.write_body("HTTP/1.1", ::Protocol::HTTP::Body::Buffered.wrap(["Hello"]))}.to raise_exception(Protocol::HTTP::RemoteError)
+			error = client.write_error
+			
+			expect{client.send(:write_stream, "World")}.to raise_exception(Protocol::HTTP::RemoteError)
+			expect(client.write_error).to be_equal(error)
+		end
+		
+		it "records an error raised by flushing the stream" do
+			mock(client.stream) do |mock|
+				mock.replace(:flush){raise Errno::ECONNRESET}
+			end
+			
+			expect{client.send(:flush_stream)}.to raise_exception(Protocol::HTTP::RemoteError, message: be =~ /flush/)
+			
+			expect(client.write_error.cause).to be_a(Errno::ECONNRESET)
+			expect(client.persistent).to be == false
+		end
+		
+		it "records an error raised by closing the stream for writing" do
+			mock(client.stream) do |mock|
+				mock.replace(:close_write){raise IOError, "closed stream"}
+			end
+			
+			expect{client.send(:close_write_stream)}.to raise_exception(IOError)
+			
+			expect(client.write_error).to be_a(IOError)
+			expect(client.persistent).to be == false
+		end
+		
+		it "is not persistent if writing an empty body fails after the response was read" do
+			server.stream.write("HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n")
+			server.stream.close
+			
+			version, status, reason, headers, body = client.read_response("GET")
+			expect(status).to be == 200
+			expect(client).to be(:half_closed_remote?)
+			
+			expect do
+				client.write_empty_body
+			end.to raise_exception(Protocol::HTTP::RemoteError)
+			
+			# Previously, the connection returned to the idle state, as if it could be reused:
+			expect(client.persistent).to be == false
+			expect(client).to be(:closed?)
+		end
+		
+		it "ends the output even if closing the body fails" do
+			body = ::Protocol::HTTP::Body::Buffered.wrap(["Hello"])
+			def body.close(error = nil) = raise(ArgumentError, "Closing failed!")
+			
+			expect{client.write_body("HTTP/1.1", body)}.to raise_exception(ArgumentError)
+			
+			# Previously, the connection stayed open, as if the body was still being written:
+			expect(client).to be(:half_closed_local?)
+		end
+		
+		it "ends the output even if closing a chunked body fails" do
+			body = ::Protocol::HTTP::Body::Buffered.wrap(["Hello"])
+			def body.length = nil
+			def body.close(error = nil) = raise(ArgumentError, "Closing failed!")
+			
+			expect{client.write_body("HTTP/1.1", body)}.to raise_exception(ArgumentError)
+			
+			expect(client).to be(:half_closed_local?)
+		end
+		
+		it "does not record an error raised by the body" do
+			body = ::Protocol::HTTP::Body::Readable.new
+			def body.read = raise(Protocol::HTTP::RemoteError, "Upstream closed!")
+			
+			expect do
+				client.write_body("HTTP/1.1", body)
+			end.to raise_exception(Protocol::HTTP::RemoteError, message: be == "Upstream closed!")
+			
+			expect(client.write_error).to be_nil
+			expect(client.persistent).to be == false
+		end
+	end
+	
 	with "#write_fixed_length_body" do
 		let(:chunks) {["Hello", "World"]}
 		let(:body) {::Protocol::HTTP::Body::Buffered.wrap(chunks)}

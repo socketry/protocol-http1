@@ -95,10 +95,17 @@ module Protocol
 				# The number of bytes remaining in the head or trailer section being read, or nil outside one:
 				@head_size_remaining = nil
 				@head_size_message = nil
+				
+				@write_error = nil
 			end
 			
 			# The underlying IO stream.
 			attr :stream
+			
+			# @attribute [Exception | Nil] the error which caused writing to the stream to fail, if any.
+			#
+			# Once writing fails, the connection is not persistent, but what the remote peer has already sent can still be read. For example, a server may send a response before it has read the whole request body, and close the connection, so that writing the rest of the request body fails, but the response can still be read (RFC 9112 Section 9.5). An error raised while reading the body which is being written, rather than while writing to the stream, is not recorded here.
+			attr :write_error
 			
 			# @attribute [Integer] the maximum length of any line, including its CRLF.
 			attr :line_length_limit
@@ -786,13 +793,16 @@ module Protocol
 			rescue => error
 				raise
 			ensure
-				# Close the body after the response is fully flushed, so that completion callbacks run after the client has received the response:
-				body.close(error)
-				
-				# If the body was not completely written, e.g. due to an error or the task being stopped, the connection cannot be reused, as the remote end would read the next message as part of this body:
-				@persistent = false unless complete
-				
-				self.send_end_stream!
+				begin
+					# Close the body after the response is fully flushed, so that completion callbacks run after the client has received the response:
+					body.close(error)
+				ensure
+					# If the body was not completely written, e.g. due to an error or the task being stopped, the connection cannot be reused, as the remote end would read the next message as part of this body:
+					@persistent = false unless complete
+					
+					# Even if closing the body fails or is interrupted:
+					self.send_end_stream!
+				end
 			end
 			
 			# Write a chunked body to the connection.
@@ -838,13 +848,16 @@ module Protocol
 			rescue => error
 				raise
 			ensure
-				# Close the body after the complete chunked response (including terminal chunk) is flushed, so that completion callbacks don't block the client from seeing the response as complete:
-				body.close(error)
-				
-				# If the body was not completely written, e.g. due to an error or the task being stopped, the connection cannot be reused, as the remote end would read the next message as part of this body:
-				@persistent = false unless complete
-				
-				self.send_end_stream!
+				begin
+					# Close the body after the complete chunked response (including terminal chunk) is flushed, so that completion callbacks don't block the client from seeing the response as complete:
+					body.close(error)
+				ensure
+					# If the body was not completely written, e.g. due to an error or the task being stopped, the connection cannot be reused, as the remote end would read the next message as part of this body:
+					@persistent = false unless complete
+					
+					# Even if closing the body fails or is interrupted:
+					self.send_end_stream!
+				end
 			end
 			
 			# Write the body to the connection and close the connection.
@@ -872,10 +885,13 @@ module Protocol
 			rescue => error
 				raise
 			ensure
-				# Close the body after the stream is fully written and half-closed, so that completion callbacks run after the client has received the full response:
-				body.close(error)
-				
-				self.send_end_stream!
+				begin
+					# Close the body after the stream is fully written and half-closed, so that completion callbacks run after the client has received the full response:
+					body.close(error)
+				ensure
+					# Even if closing the body fails or is interrupted:
+					self.send_end_stream!
+				end
 			end
 			
 			# The connection (stream) was closed. It may now be in the idle state.
@@ -1262,19 +1278,36 @@ module Protocol
 			def write_stream(data)
 				@stream.write(data)
 			rescue Errno::EPIPE, Errno::ECONNRESET
-				raise HTTP::RemoteError, "Remote connection closed during write!"
+				raise write_failed!(HTTP::RemoteError.new("Remote connection closed during write!"))
+			rescue => error
+				write_failed!(error)
+				raise
 			end
 			
 			def flush_stream
 				@stream.flush
 			rescue Errno::EPIPE, Errno::ECONNRESET
-				raise HTTP::RemoteError, "Remote connection closed during flush!"
+				raise write_failed!(HTTP::RemoteError.new("Remote connection closed during flush!"))
+			rescue => error
+				write_failed!(error)
+				raise
 			end
 			
 			def close_write_stream
 				@stream.close_write
 			rescue Errno::EPIPE, Errno::ECONNRESET
-				raise HTTP::RemoteError, "Remote connection closed during close_write!"
+				raise write_failed!(HTTP::RemoteError.new("Remote connection closed during close_write!"))
+			rescue => error
+				write_failed!(error)
+				raise
+			end
+			
+			# Record that writing to the stream failed. The connection can't be reused, as the remote peer may have received part of a message, but it can still be read.
+			def write_failed!(error)
+				@persistent = false
+				@write_error ||= error
+				
+				return error
 			end
 		end
 	end
