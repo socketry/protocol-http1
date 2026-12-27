@@ -1,5 +1,11 @@
 # Releases
 
+## Unreleased
+
+  - Add `Protocol::HTTP1::Connection#write_error`, the error which caused writing to the stream to fail, if any. Once writing fails, what the remote peer already sent can still be read, e.g. a response which a server sent before it closed the connection. An error raised by the body being written is not recorded, so a client can tell the two apart.
+  - A connection is no longer persistent once writing to the stream fails. Previously, if writing an empty body failed after the response had been read, the connection returned to the idle state and could be reused.
+  - End the output of a connection after writing a body, even if closing the body fails or is interrupted, e.g. because the task writing it is stopped. Previously, the connection stayed in the open (or half-closed remote) state.
+
 ## v0.43.1
 
   - A connection is no longer persistent if a request or response body was not completely written, e.g. because the body failed or the task was stopped. Previously, the connection could be reused, and the remote end would read the next message as part of the incomplete body.
